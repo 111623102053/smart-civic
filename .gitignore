@@ -9,6 +9,8 @@ coverage/
 .pgdata/
 apps/api/uploads/*
 !apps/api/uploads/.gitkeep
+!apps/api/uploads/seed/
+!apps/api/uploads/seed/*.svg
 apps/web/.vite/
 apps/ai/.venv/
 apps/ai/__pycache__/

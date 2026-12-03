@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1e3a8a"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs>
+<rect width="400" height="300" fill="url(#g)"/>
+<circle cx="335" cy="55" r="48" fill="#fde68a" opacity=".12"/>
+<rect x="190" y="70" width="10" height="210" fill="#64748b"/><path d="M195 80 q80 0 80 60" stroke="#64748b" stroke-width="10" fill="none"/><circle cx="275" cy="150" r="28" fill="#fef3c7" opacity=".25"/><circle cx="275" cy="150" r="14" fill="#fde68a"/><path d="M40 280h320" stroke="#475569" stroke-width="6"/><circle cx="80" cy="230" r="18" fill="#1e293b"/><circle cx="120" cy="245" r="14" fill="#1e293b"/>
+<rect x="16" y="16" width="142" height="30" rx="8" fill="#000" opacity=".35"/>
+<text x="28" y="36" font-family="Arial, sans-serif" font-size="13" fill="#ffffff" opacity=".9">SMART CIVIC</text>
+</svg>

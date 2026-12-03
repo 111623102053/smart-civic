@@ -12,6 +12,7 @@
     "prisma:push": "prisma db push",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
+    "prisma:seed:if-empty": "tsx prisma/seed-if-empty.ts",
     "test": "jest --runInBand",
     "test:watch": "jest --watch",
     "test:e2e": "jest --config test/jest-e2e.json --runInBand"

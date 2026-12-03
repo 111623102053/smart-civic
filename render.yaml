@@ -38,13 +38,14 @@ services:
     plan: free
     rootDir: .
     buildCommand: >-
-      npm ci &&
+      npm ci --include=dev &&
       npm run prisma:generate -w @smartcivic/api &&
       npm run build -w @smartcivic/api
     # For a schema-managed production database, replace `prisma push` with
     # `npm run prisma:migrate -w @smartcivic/api` (prisma migrate deploy).
     startCommand: >-
       npm run prisma:push -w @smartcivic/api &&
+      npm run prisma:seed:if-empty -w @smartcivic/api &&
       npm run start:prod -w @smartcivic/api
     healthCheckPath: /api/health
     envVars:

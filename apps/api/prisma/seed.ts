@@ -699,6 +699,12 @@ async function main() {
   console.log('   Pending:  pending.officer@smartcivic.gov / Officer@123');
 }
 
+if (process.env.SEED_IMAGES_ONLY === '1') {
+  seedImages();
+  console.log('Generated seed images only; database untouched.');
+  process.exit(0);
+}
+
 main()
   .catch((e) => {
     console.error(e);
