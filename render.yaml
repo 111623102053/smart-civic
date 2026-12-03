@@ -18,9 +18,9 @@ services:
     staticPublishPath: apps/web/dist
     envVars:
       - key: VITE_API_URL
-        value: https://smartcivic-api.onrender.com/api
+        value: https://smartcivic-api-wezo.onrender.com/api
       - key: VITE_WS_URL
-        value: https://smartcivic-api.onrender.com
+        value: https://smartcivic-api-wezo.onrender.com
     routes:
       - type: rewrite
         source: /*
@@ -96,9 +96,9 @@ services:
       - key: WEB_ORIGIN
         value: https://smartcivic-web.onrender.com
       - key: PUBLIC_API_URL
-        value: https://smartcivic-api.onrender.com
+        value: https://smartcivic-api-wezo.onrender.com
       - key: AI_SERVICE_URL
-        value: https://smartcivic-ai.onrender.com
+        value: https://smartcivic-ai-mj20.onrender.com
       - key: AI_SERVICE_TOKEN
         sync: false
       - key: UPLOAD_DIR
