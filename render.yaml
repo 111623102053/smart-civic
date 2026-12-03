@@ -1,0 +1,78 @@
+# Render Blueprint for the SMART CIVIC backend + AI service + PostgreSQL.
+# Deploy with: Render Dashboard → New → Blueprint → select this repository.
+#
+# The web client is deployed separately on Vercel (see vercel.json). After the
+# first Render deploy, copy the API URL into Vercel as VITE_API_URL and
+# VITE_WS_URL (see docs/DEPLOYMENT.md).
+databases:
+  - name: smartcivic-db
+    databaseName: smartcivic
+    user: smartcivic
+    plan: free
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: smartcivic-ai
+    runtime: python
+    plan: free
+    rootDir: apps/ai
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: AI_SERVICE_TOKEN
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_BASE_URL
+        value: https://api.openai.com/v1
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+
+  - type: web
+    name: smartcivic-api
+    runtime: node
+    plan: free
+    rootDir: .
+    buildCommand: >-
+      npm ci &&
+      npm run prisma:generate -w @smartcivic/api &&
+      npm run build -w @smartcivic/api
+    # For a schema-managed production database, replace `prisma push` with
+    # `npm run prisma:migrate -w @smartcivic/api` (prisma migrate deploy).
+    startCommand: >-
+      npm run prisma:push -w @smartcivic/api &&
+      npm run start:prod -w @smartcivic/api
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20.18.1"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: smartcivic-db
+          property: connectionString
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_TTL
+        value: 15m
+      - key: JWT_REFRESH_TTL_DAYS
+        value: "7"
+      - key: ADMIN_INVITE_CODE
+        generateValue: true
+      - key: WEB_ORIGIN
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+      - key: AI_SERVICE_URL
+        sync: false
+      - key: AI_SERVICE_TOKEN
+        sync: false
+      - key: UPLOAD_DIR
+        value: uploads
+      - key: MAX_UPLOAD_MB
+        value: "8"

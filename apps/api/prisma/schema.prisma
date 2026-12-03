@@ -1,0 +1,460 @@
+// SMART CIVIC — Prisma schema
+// PostgreSQL (PostGIS-ready). Latitude/longitude are stored as doubles with
+// composite indexes; an optional PostGIS migration can add geography columns.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CITIZEN
+  ADMIN
+  OFFICER
+  WORKER
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  REJECTED
+  SUSPENDED
+}
+
+enum ComplaintStatus {
+  SUBMITTED
+  UNDER_VERIFICATION
+  VERIFIED
+  ASSIGNED_TO_DEPARTMENT
+  ASSIGNED_TO_WORKER
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED_PENDING_REVIEW
+  RESOLVED
+  REJECTED
+  REOPENED
+  ESCALATED
+  ON_HOLD
+  DUPLICATE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ImageKind {
+  CITIZEN
+  PROGRESS
+  COMPLETION
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum DuplicateStatus {
+  PENDING
+  CONFIRMED
+  DISMISSED
+}
+
+model User {
+  id                String    @id @default(uuid())
+  email             String    @unique
+  passwordHash      String
+  name              String
+  phone             String?
+  role              Role
+  status            UserStatus @default(ACTIVE)
+  employeeId        String?   @unique
+  zone              String?
+  skills            String[]  @default([])
+  preferredLanguage String    @default("en")
+  departmentId      String?
+  department        Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  lastLoginAt       DateTime?
+  approvedAt        DateTime?
+  rejectionReason   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  profile              UserProfile?
+  reportedComplaints   Complaint[]               @relation("Reporter")
+  verifiedComplaints   Complaint[]               @relation("Verifier")
+  assignedComplaints   Complaint[]               @relation("Worker")
+  assignmentsReceived  ComplaintAssignment[]     @relation("AssignmentWorker")
+  assignmentsMade      ComplaintAssignment[]     @relation("AssignmentBy")
+  statusChanges        ComplaintStatusHistory[]
+  progressUpdates      ComplaintProgress[]
+  feedbacks            ComplaintFeedback[]
+  notifications        Notification[]
+  aiChatSessions       AiChatSession[]
+  auditLogs            AuditLog[]
+  voiceTranscriptions  VoiceTranscription[]
+  refreshTokens        RefreshToken[]
+  workerLocations      WorkerLocation[]
+  complaintImages      ComplaintImage[]
+  duplicatesReviewed   ComplaintDuplicate[]      @relation("DuplicateReviewer")
+  escalationsMade      ComplaintEscalation[]      @relation("EscalationsMade")
+
+  @@index([role, status])
+  @@index([departmentId])
+  @@map("users")
+}
+
+model UserProfile {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  address   String?
+  city      String?
+  ward      String?
+  avatarUrl String?
+  bio       String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("user_profiles")
+}
+
+model Department {
+  id           String    @id @default(uuid())
+  code         String    @unique
+  name         String
+  nameTa       String
+  description  String?
+  contactEmail String?
+  contactPhone String?
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  users      User[]
+  categories ComplaintCategory[]
+  complaints Complaint[]
+  assignments ComplaintAssignment[]
+
+  @@map("departments")
+}
+
+model ComplaintCategory {
+  id           String   @id @default(uuid())
+  code         String   @unique
+  name         String
+  nameTa       String
+  description  String?
+  icon         String?
+  slaHours     Int      @default(72)
+  active       Boolean  @default(true)
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  complaints   Complaint[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([departmentId])
+  @@map("complaint_categories")
+}
+
+model Complaint {
+  id                    String          @id @default(uuid())
+  trackingId            String          @unique
+  title                 String
+  description           String
+  status                ComplaintStatus @default(SUBMITTED)
+  priority              Priority        @default(MEDIUM)
+  prioritySource        String          @default("AI")
+  latitude              Float?
+  longitude             Float?
+  address               String?
+  ward                  String?
+  language              String          @default("en")
+
+  categoryId            String
+  category              ComplaintCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  departmentId          String?
+  department            Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  reportedById          String
+  reportedBy            User            @relation("Reporter", fields: [reportedById], references: [id], onDelete: Restrict)
+  assignedWorkerId      String?
+  assignedWorker        User?           @relation("Worker", fields: [assignedWorkerId], references: [id], onDelete: SetNull)
+  verifiedById          String?
+  verifiedBy            User?           @relation("Verifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  aiCategory            String?
+  aiCategoryConfidence  Float?
+  aiPriority            Priority?
+  aiPriorityConfidence  Float?
+  aiResolutionHours     Float?
+  isDuplicate           Boolean         @default(false)
+  rejectionReason       String?
+  resolutionNote        String?
+
+  dueAt                 DateTime?
+  verifiedAt            DateTime?
+  resolvedAt            DateTime?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  images         ComplaintImage[]
+  assignments    ComplaintAssignment[]
+  statusHistory  ComplaintStatusHistory[]
+  progress       ComplaintProgress[]
+  feedback       ComplaintFeedback?
+  duplicates     ComplaintDuplicate[]  @relation("DuplicateSource")
+  duplicateOf    ComplaintDuplicate[]  @relation("DuplicateTarget")
+  predictions    AiPrediction[]
+  voice          VoiceTranscription[]
+  escalations    ComplaintEscalation[]
+
+  @@index([status, createdAt])
+  @@index([reportedById])
+  @@index([departmentId, status])
+  @@index([assignedWorkerId, status])
+  @@index([categoryId])
+  @@index([latitude, longitude])
+  @@index([createdAt])
+  @@map("complaints")
+}
+
+model ComplaintImage {
+  id          String    @id @default(uuid())
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  url         String
+  kind        ImageKind @default(CITIZEN)
+  caption     String?
+  aiLabel     String?
+  aiConfidence Float?
+  uploadedById String?
+  uploadedBy  User?     @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@index([complaintId, kind])
+  @@map("complaint_images")
+}
+
+model ComplaintAssignment {
+  id           String           @id @default(uuid())
+  complaintId  String
+  complaint    Complaint        @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  workerId     String
+  worker       User             @relation("AssignmentWorker", fields: [workerId], references: [id], onDelete: Restrict)
+  assignedById String
+  assignedBy   User             @relation("AssignmentBy", fields: [assignedById], references: [id], onDelete: Restrict)
+  departmentId String?
+  department   Department?      @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  status       AssignmentStatus @default(ACTIVE)
+  note         String?
+  assignedAt   DateTime         @default(now())
+  unassignedAt DateTime?
+
+  @@index([complaintId, status])
+  @@index([workerId, status])
+  @@map("complaint_assignments")
+}
+
+model ComplaintStatusHistory {
+  id          String          @id @default(uuid())
+  complaintId String
+  complaint   Complaint       @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  fromStatus  ComplaintStatus?
+  toStatus    ComplaintStatus
+  changedById String?
+  changedBy   User?           @relation(fields: [changedById], references: [id], onDelete: SetNull)
+  note        String?
+  createdAt   DateTime        @default(now())
+
+  @@index([complaintId, createdAt])
+  @@map("complaint_status_history")
+}
+
+model ComplaintProgress {
+  id          String    @id @default(uuid())
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  workerId    String
+  worker      User      @relation(fields: [workerId], references: [id], onDelete: Restrict)
+  note        String
+  percent     Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  @@index([complaintId, createdAt])
+  @@map("complaint_progress")
+}
+
+model ComplaintFeedback {
+  id          String    @id @default(uuid())
+  complaintId String    @unique
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  rating      Int
+  comment     String?
+  createdById String
+  createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now())
+
+  @@map("complaint_feedback")
+}
+
+model ComplaintDuplicate {
+  id             String          @id @default(uuid())
+  complaintId    String
+  complaint      Complaint       @relation("DuplicateSource", fields: [complaintId], references: [id], onDelete: Cascade)
+  duplicateOfId  String
+  duplicateOf    Complaint       @relation("DuplicateTarget", fields: [duplicateOfId], references: [id], onDelete: Cascade)
+  score          Float
+  status         DuplicateStatus @default(PENDING)
+  reviewedById   String?
+  reviewedBy     User?           @relation("DuplicateReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime        @default(now())
+
+  @@unique([complaintId, duplicateOfId])
+  @@index([duplicateOfId])
+  @@map("complaint_duplicates")
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  type      String    @default("INFO")
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model ComplaintEscalation {
+  id            String    @id @default(uuid())
+  complaintId   String
+  complaint     Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  escalatedById String?
+  escalatedBy   User?     @relation("EscalationsMade", fields: [escalatedById], references: [id], onDelete: SetNull)
+  level         Int       @default(1)
+  reason        String
+  resolvedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([complaintId, createdAt])
+  @@index([level, resolvedAt])
+  @@map("complaint_escalations")
+}
+
+model AiPrediction {
+  id          String    @id @default(uuid())
+  complaintId String?
+  complaint   Complaint? @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  type        String
+  label       String?
+  confidence  Float?
+  metadata    Json?
+  model       String    @default("smart-civic-ai")
+  createdAt   DateTime  @default(now())
+
+  @@index([complaintId, type])
+  @@index([type, createdAt])
+  @@map("ai_predictions")
+}
+
+model AiChatSession {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String   @default("New conversation")
+  language  String   @default("en")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  messages  AiChatMessage[]
+
+  @@index([userId, updatedAt])
+  @@map("ai_chat_sessions")
+}
+
+model AiChatMessage {
+  id        String   @id @default(uuid())
+  sessionId String
+  session   AiChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      String
+  content   String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([sessionId, createdAt])
+  @@map("ai_chat_messages")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model VoiceTranscription {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  complaintId String?
+  complaint   Complaint? @relation(fields: [complaintId], references: [id], onDelete: SetNull)
+  text        String
+  language    String    @default("en")
+  confidence  Float?
+  durationSec Float?
+  provider    String    @default("browser")
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@map("voice_transcriptions")
+}
+
+model RefreshToken {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  replacedBy  String?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@map("refresh_tokens")
+}
+
+model WorkerLocation {
+  id        String   @id @default(uuid())
+  workerId  String
+  worker    User     @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  latitude  Float
+  longitude Float
+  accuracy  Float?
+  createdAt DateTime @default(now())
+
+  @@index([workerId, createdAt])
+  @@map("worker_locations")
+}

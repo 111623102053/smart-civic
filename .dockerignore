@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/.vite
+**/*.tsbuildinfo
+.pgdata
+.git
+.github
+coverage
+apps/ai/.venv
+**/__pycache__
+**/.pytest_cache
+.env
+.env.*
+!.env.example
+*.log
+build-errors.txt

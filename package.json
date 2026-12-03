@@ -1,0 +1,32 @@
+{
+  "name": "smart-civic",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SMART CIVIC — AI-powered smart civic issue reporting and management system",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c green,cyan \"npm run start:dev -w @smartcivic/api\" \"npm run dev -w @smartcivic/web\"",
+    "dev:all": "concurrently -n api,web,ai -c green,cyan,magenta \"npm run start:dev -w @smartcivic/api\" \"npm run dev -w @smartcivic/web\" \"npm run ai:dev\"",
+    "ai:dev": "python -m uvicorn main:app --reload --port 8001 --app-dir apps/ai",
+    "build": "npm run build -w @smartcivic/api && npm run build -w @smartcivic/web",
+    "start": "npm run start:prod -w @smartcivic/api",
+    "test": "npm run test -w @smartcivic/api && npm run test:ai",
+    "test:ai": "python -m pytest apps/ai/tests -q",
+    "db:generate": "npm run prisma:generate -w @smartcivic/api",
+    "db:push": "npm run prisma:push -w @smartcivic/api",
+    "db:migrate": "npm run prisma:migrate -w @smartcivic/api",
+    "db:seed": "npm run prisma:seed -w @smartcivic/api",
+    "db:setup": "npm run db:push && npm run db:seed",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,js,json,css,md}\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "prettier": "^3.4.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

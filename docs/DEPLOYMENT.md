@@ -1,0 +1,323 @@
+# Deployment
+
+SMART CIVIC ships with three deployment paths:
+
+1. **Docker Compose** — PostgreSQL/PostGIS + Redis + API + AI + nginx web client on one host.
+2. **Vercel + Render** — static frontend on Vercel, API and AI on Render, managed PostgreSQL.
+3. **Manual** — Node process for the API, static hosting for the web build, Uvicorn for AI, any PostgreSQL 16+.
+
+All paths use the same environment variables. Start from [`.env.example`](../.env.example).
+
+---
+
+## Environment variables
+
+### Core
+
+| Variable | Required | Example | Notes |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | yes | `postgresql://user:pass@host:5432/smartcivic?schema=public` | PostgreSQL connection string. |
+| `API_PORT` | no | `4000` | API listen port. |
+| `API_HOST` | no | `0.0.0.0` | API bind address. Use `127.0.0.1` when a reverse proxy is the only entry point. |
+| `API_PREFIX` | no | `api` | Route prefix; changing it requires matching proxy rules. |
+| `WEB_ORIGIN` | yes in prod | `https://smartcivic.vercel.app` | Comma-separated CORS allow-list. |
+| `PUBLIC_API_URL` | yes in prod | `https://smartcivic-api.onrender.com` | Absolute base for seeded/uploaded image URLs. |
+| `JWT_ACCESS_SECRET` | yes | 32+ random chars | Rotate to invalidate all sessions. |
+| `JWT_ACCESS_TTL` | no | `15m` | Access-token lifetime. |
+| `JWT_REFRESH_TTL_DAYS` | no | `7` | Refresh-token lifetime. |
+| `ADMIN_INVITE_CODE` | yes | random string | Required for self-service admin registration. |
+| `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` | no | — | Used by the seed to create the super admin. |
+| `UPLOAD_DIR` | no | `uploads` or `/app/uploads` | Writable directory for images. |
+| `MAX_UPLOAD_MB` | no | `8` | Per-file upload limit. |
+| `AI_SERVICE_URL` | no | `http://ai:8001` | FastAPI base URL. |
+| `AI_SERVICE_TOKEN` | yes in prod | random string | Must match the AI service. |
+| `REDIS_URL` | optional | `redis://redis:6379` | Socket.IO fan-out/cache when configured. |
+
+### AI service
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `AI_SERVICE_TOKEN` | yes in prod | Checked via `X-AI-Token`. |
+| `OPENAI_API_KEY` | optional | Enables LLM-augmented chat. |
+| `OPENAI_BASE_URL` | optional | Any OpenAI-compatible endpoint. |
+| `OPENAI_MODEL` | optional | Default `gpt-4o-mini`. |
+| `PORT` | no | Default `8001` (Render sets it). |
+
+### Web build
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `VITE_API_URL` | no | Default `/api` (same-origin). For split hosting use `https://api.example.com/api`. |
+| `VITE_WS_URL` | no | Default same-origin. For split hosting use `https://api.example.com` (no `/ws` suffix). |
+| `VITE_GOOGLE_MAPS_KEY` | optional | Not required; Leaflet/OSM is the default. |
+
+Vite variables are baked at build time. Rebuild the frontend after changing them.
+
+---
+
+## Option 1 — Docker Compose
+
+```bash
+cp .env.example .env
+# Edit JWT_ACCESS_SECRET, ADMIN_INVITE_CODE, AI_SERVICE_TOKEN, WEB_ORIGIN
+docker compose up --build
+```
+
+Services:
+
+| Service | Container | URL / port |
+| --- | --- | --- |
+| PostgreSQL + PostGIS | `smartcivic-db` | `localhost:5432` |
+| Redis | `smartcivic-redis` | `localhost:6379` |
+| AI | `smartcivic-ai` | `localhost:8001` |
+| API | `smartcivic-api` | `localhost:4000/api` |
+| Web (nginx) | `smartcivic-web` | `localhost:8080` |
+
+The API container runs `prisma db push --skip-generate` on boot and then `node dist/main.js`. To load demo data once:
+
+```bash
+docker compose exec api npx tsx prisma/seed.ts
+```
+
+Useful commands:
+
+```bash
+docker compose logs -f api
+docker compose exec api npx prisma db push
+docker compose exec database psql -U postgres -d smartcivic -c '\dt'
+docker compose down            # keep volumes
+docker compose down -v         # delete database/uploads
+```
+
+### Production notes for Compose
+
+- Put a TLS-terminating reverse proxy (Caddy/Traefik/nginx) in front of port 8080.
+- Set `WEB_ORIGIN` to the public HTTPS origin.
+- Persist `smartcivic_uploads` (volume) or switch to object storage.
+- Back up `smartcivic_pgdata` regularly.
+- Replace `prisma db push` with `prisma migrate deploy` once you commit migrations.
+
+---
+
+## Option 2 — Vercel (web) + Render (API, AI, PostgreSQL)
+
+### 1. Deploy the backend with the Render Blueprint
+
+1. Push the repository to GitHub/GitLab.
+2. Render Dashboard → **New → Blueprint** → select the repository.
+3. Render reads [`render.yaml`](../render.yaml) and creates:
+   - `smartcivic-db` (PostgreSQL 16)
+   - `smartcivic-ai` (Python, root `apps/ai`)
+   - `smartcivic-api` (Node, root `.`)
+4. Set the secret environment variables when prompted:
+
+| Service | Variable | Value |
+| --- | --- | --- |
+| API | `WEB_ORIGIN` | `https://<your-vercel-app>.vercel.app` |
+| API | `PUBLIC_API_URL` | `https://<your-render-api>.onrender.com` |
+| API | `AI_SERVICE_URL` | `https://<your-render-ai>.onrender.com` |
+| API | `AI_SERVICE_TOKEN` | same random value as the AI service |
+| AI | `AI_SERVICE_TOKEN` | same random value |
+| API | `ADMIN_INVITE_CODE` | generated by Render (view it in the dashboard) |
+
+`JWT_ACCESS_SECRET` is generated automatically. Keep `NODE_ENV=production`.
+
+5. Confirm health checks:
+   - `https://<api>/api/health`
+   - `https://<ai>/health`
+6. Seed demo data once (optional). From the Render API shell:
+
+```bash
+npx tsx prisma/seed.ts
+```
+
+The Render start command runs `prisma db push` before boot. For a schema-managed production database, replace it with `prisma migrate deploy` after adding migrations.
+
+### 2. Deploy the frontend on Vercel
+
+1. Vercel → **Add New Project** → import the repository.
+2. Root directory: repository root. Vercel uses [`vercel.json`](../vercel.json):
+   - Install: `npm ci`
+   - Build: `npm run build -w @smartcivic/web`
+   - Output: `apps/web/dist`
+3. Add environment variables (Production and Preview):
+
+```
+VITE_API_URL=https://<your-render-api>.onrender.com/api
+VITE_WS_URL=https://<your-render-api>.onrender.com
+```
+
+4. Deploy, then copy the Vercel URL back into the Render API's `WEB_ORIGIN`.
+5. Redeploy/restart the API after changing `WEB_ORIGIN`.
+
+### CORS and cookies
+
+- The API uses bearer tokens, not cookies, so no cross-site cookie settings are required.
+- `WEB_ORIGIN` must exactly match the browser origin (scheme + host, no trailing slash). Multiple origins can be comma-separated.
+- If you use a custom domain, add both the Vercel preview domain and the production domain during testing.
+
+### Render free-tier caveats
+
+- Services sleep after inactivity; first request may take 30–60 seconds.
+- Local uploads are ephemeral on redeploy. Use Cloudinary (or another object store) for persistent images, or attach a persistent disk to the API service and set `UPLOAD_DIR` to its mount path.
+- Free PostgreSQL may expire; use a paid plan for real deployments.
+
+---
+
+## Option 3 — Manual server
+
+### API
+
+```bash
+npm ci
+npm run prisma:generate -w @smartcivic/api
+npm run build -w @smartcivic/api
+npm run prisma:push -w @smartcivic/api   # or migrate deploy
+NODE_ENV=production npm run start:prod -w @smartcivic/api
+```
+
+Run it under systemd/PM2 behind nginx. Ensure `UPLOAD_DIR` is writable and persisted.
+
+### Web
+
+```bash
+VITE_API_URL=https://api.example.com/api \
+VITE_WS_URL=https://api.example.com \
+npm run build -w @smartcivic/web
+```
+
+Serve `apps/web/dist` with nginx/Caddy. Configure SPA fallback to `index.html` and proxy `/api`, `/uploads`, `/socket.io` if you prefer same-origin.
+
+### AI
+
+```bash
+pip install -r apps/ai/requirements.txt
+uvicorn main:app --host 0.0.0.0 --port 8001 --app-dir apps/ai
+```
+
+Run under systemd with `Restart=always`. Set `AI_SERVICE_TOKEN` and keep the port private if possible.
+
+### Windows local production host
+
+For hosting the whole stack on one Windows machine, the repository ships two helper scripts. They expect the local PostgreSQL cluster in `.pgdata` (port `5433`) used by the development setup.
+
+```powershell
+# Build once (or after changing frontend/backend code).
+# -Build stops any running instance, rebuilds, then starts everything again.
+powershell -ExecutionPolicy Bypass -File scripts/start-host.ps1 -Build
+
+# Start everything and print the LAN URL
+powershell -ExecutionPolicy Bypass -File scripts/start-host.ps1
+
+# Stop everything
+powershell -ExecutionPolicy Bypass -File scripts/stop-host.ps1
+```
+
+What runs:
+
+| Process | Address | Notes |
+| --- | --- | --- |
+| PostgreSQL | `127.0.0.1:5433` | Local `.pgdata` cluster. |
+| API | `http://localhost:4000/api` | Proxied by the web server. |
+| AI | `http://localhost:8001` | Called by the API. |
+| Web | `http://<lan-ip>:4173` | Production build served by Vite preview. |
+
+The web server is the only port other devices need. If they cannot connect, allow inbound TCP `4173` through Windows Firewall (this needs an elevated PowerShell prompt):
+
+```powershell
+New-NetFirewallRule -DisplayName 'SMART CIVIC web 4173' -Direction Inbound -Protocol TCP -LocalPort 4173 -Action Allow -Profile Private
+```
+
+Logs are written to `logs/api.log`, `logs/ai.log`, and `logs/web.log`. The scripts are start-on-demand helpers, not Windows services; use Task Scheduler or a service wrapper such as NSSM if the stack must survive a reboot.
+
+---
+
+## Database lifecycle
+
+### Development
+
+```bash
+npm run db:push      # sync schema without a migration
+npm run db:seed      # reset demo data
+```
+
+### Production (recommended)
+
+```bash
+cd apps/api
+npx prisma migrate dev --name init     # once, locally
+git add prisma/migrations
+npm run build
+npx prisma migrate deploy              # on deploy
+```
+
+`prisma db push` is acceptable for the demo and ephemeral databases, but it can drop columns during destructive schema changes. Use migrations for retained data.
+
+### Backups
+
+```bash
+pg_dump "$DATABASE_URL" --format=custom --file=smartcivic.dump
+pg_restore --dbname="$DATABASE_URL" smartcivic.dump
+```
+
+Test restores on a staging database. Include the uploads volume/object store in the backup policy.
+
+---
+
+## Reverse proxy requirements
+
+If the web client is served same-origin (Docker nginx), these routes must proxy to the API:
+
+| Path | Target | Notes |
+| --- | --- | --- |
+| `/api/` | `api:4000` | Increase body limit for uploads (nginx example: 20 MB). |
+| `/uploads/` | `api:4000` | Public images. |
+| `/socket.io/` | `api:4000` | Must forward `Upgrade`/`Connection`; long read timeout. |
+| everything else | `index.html` | SPA fallback. |
+
+Set `X-Forwarded-For`/`X-Forwarded-Proto` so audit logs and rate limiting see the real client.
+
+---
+
+## Post-deploy checklist
+
+- [ ] `GET /api/health` returns 200.
+- [ ] `GET /health` on AI returns 200 and capabilities.
+- [ ] Citizen login works; dashboard loads.
+- [ ] Admin login works; complaint list and analytics load.
+- [ ] Create a complaint; AI analysis appears (or fallback).
+- [ ] Verify → assign department → assign worker; worker accepts/starts.
+- [ ] Worker submits completion; officer approves → `RESOLVED`.
+- [ ] Notification bell updates in real time (two browsers).
+- [ ] Uploaded image loads from its public URL.
+- [ ] CSV export downloads.
+- [ ] Tamil switch renders correctly.
+- [ ] CORS rejects an unlisted origin (check browser console).
+- [ ] Swagger (`/docs`) is reachable or disabled publicly.
+- [ ] Database backup schedule is configured.
+
+---
+
+## Troubleshooting
+
+| Problem | Cause / fix |
+| --- | --- |
+| Browser CORS error | `WEB_ORIGIN` mismatch. Include scheme, no trailing slash; restart API. |
+| WebSocket 400/401 | `VITE_WS_URL` wrong, proxy not forwarding upgrades, or token expired. |
+| Images load as `localhost:4000` in production | `PUBLIC_API_URL` still local. Set it to the public API URL and reseed/upload again. |
+| API cannot reach AI | `AI_SERVICE_URL` must include scheme and port; use the internal Render URL when possible. |
+| `prisma: command not found` in a slim image | Use `npx prisma …` (the Dockerfiles and Render commands already do). |
+| Seed fails on Render | Ensure `DATABASE_URL` is set in the shell and the schema was pushed. |
+| 413 on upload | Raise nginx `client_max_body_size` and `MAX_UPLOAD_MB`. |
+| 429 on login | Auth rate limit is 20/min per IP; wait or raise the `auth` throttle. |
+| Frontend calls `localhost` after deploy | Rebuild with the correct `VITE_*` values; Vite bakes them at build time. |
+
+---
+
+## Scaling notes
+
+- **API:** stateless; scale horizontally behind a load balancer. Configure the Socket.IO Redis adapter when running more than one instance.
+- **AI:** stateless; scale independently. Watch CPU and memory for scikit-learn/Pillow work.
+- **Uploads:** local disk is single-instance only. Move to S3/Cloudinary for multiple instances or serverless.
+- **PostgreSQL:** add connection pooling (PgBouncer) before raising Prisma connection limits; monitor slow queries and add indexes as data grows.
+- **Rate limiting:** the in-memory throttler is per instance. Use a shared store (Redis) if strict global limits are required.

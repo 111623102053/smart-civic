@@ -1,0 +1,87 @@
+services:
+  database:
+    image: postgis/postgis:16-3.4
+    container_name: smartcivic-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: smartcivic
+    ports:
+      - "5432:5432"
+    volumes:
+      - smartcivic_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d smartcivic"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: smartcivic-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - smartcivic_redis:/data
+
+  ai:
+    build:
+      context: ./apps/ai
+      dockerfile: Dockerfile
+    container_name: smartcivic-ai
+    restart: unless-stopped
+    environment:
+      PORT: 8001
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-smart-civic-ai-dev-token}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    ports:
+      - "8001:8001"
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: smartcivic-api
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://postgres:postgres@database:5432/smartcivic?schema=public
+      API_PORT: 4000
+      WEB_ORIGIN: http://localhost:8080
+      PUBLIC_API_URL: http://localhost:4000
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change-me-smart-civic-access-secret-min-32-chars}
+      ADMIN_INVITE_CODE: ${ADMIN_INVITE_CODE:-SMARTCIVIC-ADMIN-2026}
+      AI_SERVICE_URL: http://ai:8001
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-smart-civic-ai-dev-token}
+      REDIS_URL: redis://redis:6379
+      UPLOAD_DIR: /app/uploads
+    ports:
+      - "4000:4000"
+    volumes:
+      - smartcivic_uploads:/app/uploads
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_URL: /api
+        VITE_WS_URL: ""
+    container_name: smartcivic-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  smartcivic_pgdata:
+  smartcivic_redis:
+  smartcivic_uploads:
