@@ -4,6 +4,9 @@
 
 SMART CIVIC is a complete, responsive web platform that lets citizens report civic problems, lets administrators verify and route them, lets department officers manage field work, and lets field workers complete jobs from a mobile-first workspace. A separate Python AI service classifies issues, predicts priority and resolution time, detects duplicates, finds hotspots, and powers a bilingual English/Tamil assistant.
 
+> **Live deployment:** <https://smartcivic-web.onrender.com>
+> API health: <https://smartcivic-api-wezo.onrender.com/api/health> · AI health: <https://smartcivic-ai-mj20.onrender.com/health>
+
 The project is a single web application with three deployable services:
 
 | Service | Stack | Location |
@@ -28,7 +31,7 @@ There are **no mobile/native apps**. Field workers use the same responsive web c
 - **Bilingual UI** — English and Tamil with `Noto Sans Tamil`; AI replies follow the script the user writes.
 - **20 PostgreSQL tables** — full schema in `apps/api/prisma/schema.prisma`, PostGIS-ready deployment image.
 - **Tested** — NestJS unit tests, Supertest end-to-end tests, and Pytest tests for the AI service.
-- **Deployment ready** — Docker Compose (all services + PostGIS + Redis), Vercel frontend, Render backend/AI/PostgreSQL.
+- **Deployment ready** — live on Render (static web client + API + AI + PostgreSQL) and runnable with Docker Compose (all services + PostGIS + Redis).
 
 ---
 
@@ -70,7 +73,7 @@ smart-civic/
 ├── docs/                       architecture, API, deployment, security, testing
 ├── scripts/                    Windows start-host / stop-host helpers
 ├── docker-compose.yml          all-in-one local/production stack
-├── render.yaml                 Render Blueprint (API + AI + PostgreSQL)
+├── render.yaml                 Render Blueprint (web + API + AI + PostgreSQL)
 ├── vercel.json                 Vercel frontend configuration
 └── .env.example                every supported environment variable
 ```
@@ -326,7 +329,7 @@ Three supported paths:
    - API on `http://localhost:4000`
    - AI on `http://localhost:8001`
    - PostgreSQL/PostGIS on `5432`, Redis on `6379`
-2. **Vercel + Render (managed)** — frontend on Vercel, API + AI + PostgreSQL on Render. See `vercel.json`, `render.yaml`, and `docs/DEPLOYMENT.md`.
+2. **Render (managed, live)** — static web client, API, AI and PostgreSQL from one Blueprint. Live at <https://smartcivic-web.onrender.com>. See `render.yaml` and `docs/DEPLOYMENT.md`.
 3. **Any Node/Python host** — build the API and web separately; run the FastAPI service with Uvicorn; point `DATABASE_URL` at PostgreSQL.
 
 Full instructions, environment matrices, and post-deploy checks are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
@@ -337,7 +340,7 @@ Full instructions, environment matrices, and post-deploy checks are in [`docs/DE
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system design, modules, data model, lifecycle.
 - [`docs/API.md`](docs/API.md) — REST endpoints, auth, payloads, status codes, Socket.IO events.
-- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Docker, Vercel/Render, environment variables, operations.
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Render, Docker, environment variables, operations.
 - [`docs/SECURITY.md`](docs/SECURITY.md) — auth model, RBAC, threat mitigations, hardening checklist.
 - [`docs/TESTING.md`](docs/TESTING.md) — unit, e2e, AI tests, manual verification matrix.
 

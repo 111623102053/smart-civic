@@ -28,6 +28,11 @@ export function mediaUrl(value?: string | null) {
       if (parsed.origin === window.location.origin || /^(localhost|127\.0\.0\.1)$/i.test(parsed.hostname)) {
         return `${parsed.pathname}${parsed.search}`;
       }
+      // Split hosting: always serve uploads from the configured API origin.
+      // This also repairs rows seeded with an older or guessed API hostname.
+      if (/^https?:\/\//i.test(configured)) {
+        return `${apiOrigin}${parsed.pathname}${parsed.search}`;
+      }
     }
   } catch {
     return value;
